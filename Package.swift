@@ -10,7 +10,7 @@ let package = Package(
     .executable(name: "AudioVideoMerger", targets: ["AudioVideoMerger"])
   ],
   dependencies: [
-    .package(url: "https://github.com/kapoko/sparkle-updater", from: "0.1.1")
+    .package(url: "https://github.com/kapoko/sparkle-updater", from: "0.1.2")
   ],
   targets: [
     .executableTarget(
