@@ -50,6 +50,19 @@ make dmg
 
 Build outputs are written to `dist/` (`dist/apps/*.app` and release DMGs in `dist/*.dmg`).
 
+### Bundled FFmpeg
+
+Builds download static FFmpeg 9.1 binaries from [Martin Riedl](https://ffmpeg.martin-riedl.de/).
+Archive URLs and SHA-256 checksums are pinned at the top of `download_ffmpeg.sh`.
+Architecture-specific bundle/DMG targets download only the required binary; `make setup`
+downloads both. Downloads are checksum-verified before installation and cached in CI.
+To update FFmpeg, update both URLs and checksums from the provider, then validate both
+architectures, macOS compatibility, and the codecs used by the app.
+
+The provider plans to stop new Intel release builds in January 2027. Existing pinned
+builds will need an alternative source if removed, and future Intel updates will need
+a different provider or a maintained build pipeline.
+
 ## Platform and requirements
 
 - macOS 13 (Ventura) or later

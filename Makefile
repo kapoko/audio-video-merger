@@ -1,4 +1,4 @@
-.PHONY: all ffmpeg setup build build-x86_64 build-arm64 build-all run clean dev bundle bundle-x86_64 bundle-arm64 dmg dmg-x86_64 dmg-arm64
+.PHONY: all ffmpeg ffmpeg-x86_64 ffmpeg-arm64 setup build build-x86_64 build-arm64 build-all run clean dev bundle bundle-x86_64 bundle-arm64 dmg dmg-x86_64 dmg-arm64
 
 APP_NAME := Audio Video Merger.app
 EXECUTABLE := AudioVideoMerger
@@ -16,6 +16,9 @@ all: setup build
 ffmpeg:
 	@echo "Setting up architecture-specific FFmpeg binaries..."
 	./download_ffmpeg.sh
+
+ffmpeg-x86_64 ffmpeg-arm64: ffmpeg-%:
+	./download_ffmpeg.sh $*
 
 # Setup dependencies
 setup: ffmpeg
@@ -59,7 +62,7 @@ bundle: bundle-x86_64 bundle-arm64
 	@echo "Both architecture bundles created"
 
 # Create architecture-specific app bundle
-bundle-x86_64 bundle-arm64: bundle-%: build-% setup
+bundle-x86_64 bundle-arm64: bundle-%: build-% ffmpeg-%
 	@echo "Creating $* app bundle..."
 	@mkdir -p "$(APP_BUNDLE_DIR)"
 	@app_bundle="$(APP_BUNDLE_DIR)/Audio Video Merger-$*.app"; \

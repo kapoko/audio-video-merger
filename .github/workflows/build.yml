@@ -70,6 +70,14 @@ jobs:
       - name: Install create-dmg
         run: npm install --global create-dmg
 
+      - name: Cache pinned FFmpeg
+        uses: actions/cache@v4
+        with:
+          path: |
+            Resources/ffmpeg-${{ matrix.arch }}
+            Resources/.ffmpeg_source_${{ matrix.arch }}
+          key: ffmpeg-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('download_ffmpeg.sh') }}
+
       - name: Build and package DMG
         run: make dmg-${{ matrix.arch }}
 

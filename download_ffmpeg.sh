@@ -4,120 +4,77 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RESOURCES_DIR="$SCRIPT_DIR/Resources"
-TMP_DIR="$RESOURCES_DIR/.ffmpeg_tmp"
-VERSION_FILE="$RESOURCES_DIR/.ffmpeg_source_urls"
 
-INTEL_URL="https://www.osxexperts.net/ffmpeg80intel.zip"
-ARM_URL="https://www.osxexperts.net/ffmpeg81arm.zip"
+# Pinned Martin Riedl FFmpeg 9.1 release archives: architecture URL SHA-256
+SOURCES="\
+x86_64 https://ffmpeg.martin-riedl.de/download/macos/amd64/1795212433_9.1/ffmpeg.zip 35b3d82cccc2c1d644d49d15f5e57eb913a08ef68f798042c90eecec62c51f1e
+arm64 https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffmpeg.zip 1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1"
 
-INTEL_ZIP="$TMP_DIR/ffmpeg-intel.zip"
-ARM_ZIP="$TMP_DIR/ffmpeg-arm64.zip"
+if [ "$#" -gt 1 ]; then
+    echo "Usage: $0 [x86_64|arm64|all]" >&2
+    exit 1
+fi
 
-INTEL_OUT="$RESOURCES_DIR/ffmpeg-x86_64"
-ARM_OUT="$RESOURCES_DIR/ffmpeg-arm64"
-CURRENT_SOURCE_TAG="intel=${INTEL_URL};arm=${ARM_URL}"
+case "${1:-all}" in
+    all) ARCHITECTURES="x86_64 arm64" ;;
+    x86_64|arm64) ARCHITECTURES="$1" ;;
+    *)
+        echo "Usage: $0 [x86_64|arm64|all]" >&2
+        exit 1
+        ;;
+esac
+
+mkdir -p "$RESOURCES_DIR"
+TMP_DIR="$(mktemp -d "$RESOURCES_DIR/.ffmpeg_tmp.XXXXXX")"
+trap 'rm -rf "$TMP_DIR"' EXIT
 
 is_binary_valid() {
     local binary_path="$1"
     local expected_arch="$2"
-
-    if [ ! -x "$binary_path" ]; then
-        return 1
-    fi
-
-    local info
-    info="$(file "$binary_path" 2>/dev/null || true)"
-    case "$info" in
-        *"$expected_arch"*)
-            return 0
-            ;;
-        *)
-            return 1
-            ;;
-    esac
+    [ -x "$binary_path" ] || return 1
+    file -b "$binary_path" | grep -q "Mach-O.*$expected_arch"
 }
 
-if [ -f "$VERSION_FILE" ] \
-    && [ "$(cat "$VERSION_FILE")" = "$CURRENT_SOURCE_TAG" ] \
-    && is_binary_valid "$INTEL_OUT" "x86_64" \
-    && is_binary_valid "$ARM_OUT" "arm64"
-then
-    echo "FFmpeg binaries already present and up to date. Skipping download."
-    echo "- Intel: $INTEL_OUT"
-    echo "- ARM64: $ARM_OUT"
-    exit 0
-fi
+for arch in $ARCHITECTURES; do
+    source_line="$(awk -v arch="$arch" '$1 == arch { print $0 }' <<< "$SOURCES")"
+    if [ -z "$source_line" ]; then
+        echo "No pinned FFmpeg source for $arch" >&2
+        exit 1
+    fi
+    read -r source_arch url checksum <<< "$source_line"
+    output="$RESOURCES_DIR/ffmpeg-$arch"
+    source_tag="$RESOURCES_DIR/.ffmpeg_source_$arch"
 
-if [ ! -f "$VERSION_FILE" ] \
-    && is_binary_valid "$INTEL_OUT" "x86_64" \
-    && is_binary_valid "$ARM_OUT" "arm64"
-then
-    printf '%s\n' "$CURRENT_SOURCE_TAG" >"$VERSION_FILE"
-    echo "FFmpeg binaries found and validated. Saved source tag and skipping download."
-    echo "- Intel: $INTEL_OUT"
-    echo "- ARM64: $ARM_OUT"
-    exit 0
-fi
+    if [ -f "$source_tag" ] \
+        && [ "$(cat "$source_tag")" = "$source_line" ] \
+        && is_binary_valid "$output" "$arch"
+    then
+        echo "FFmpeg for $arch already present and up to date. Skipping download."
+        continue
+    fi
 
-echo "Preparing Resources directory..."
-mkdir -p "$RESOURCES_DIR"
-rm -rf "$TMP_DIR"
-mkdir -p "$TMP_DIR/intel" "$TMP_DIR/arm64"
+    archive="$TMP_DIR/ffmpeg-$arch.zip"
+    extract_dir="$TMP_DIR/$arch"
+    mkdir -p "$extract_dir"
+    echo "Downloading pinned FFmpeg for $arch from Martin Riedl..."
+    curl --fail --location --silent --show-error \
+        --retry 3 --retry-max-time 180 --connect-timeout 30 --max-time 300 \
+        "$url" -o "$archive"
+    printf '%s  %s\n' "$checksum" "$archive" | shasum -a 256 -c -
+    unzip -q "$archive" -d "$extract_dir"
+    binary="$extract_dir/ffmpeg"
+    if [ ! -f "$binary" ]; then
+        echo "FFmpeg binary missing from $arch archive" >&2
+        exit 1
+    fi
+    chmod +x "$binary"
+    if ! is_binary_valid "$binary" "$arch"; then
+        echo "FFmpeg binary has incorrect architecture (expected $arch)" >&2
+        exit 1
+    fi
 
-echo "Downloading Intel FFmpeg from osxexperts..."
-curl -fsSL "$INTEL_URL" -o "$INTEL_ZIP"
-
-echo "Downloading Apple Silicon FFmpeg from osxexperts..."
-curl -fsSL "$ARM_URL" -o "$ARM_ZIP"
-
-echo "Extracting Intel FFmpeg..."
-unzip -o "$INTEL_ZIP" -d "$TMP_DIR/intel" >/dev/null
-
-echo "Extracting Apple Silicon FFmpeg..."
-unzip -o "$ARM_ZIP" -d "$TMP_DIR/arm64" >/dev/null
-
-if [ ! -f "$TMP_DIR/intel/ffmpeg" ]; then
-    echo "Intel ffmpeg binary not found in archive"
-    exit 1
-fi
-
-if [ ! -f "$TMP_DIR/arm64/ffmpeg" ]; then
-    echo "ARM ffmpeg binary not found in archive"
-    exit 1
-fi
-
-cp "$TMP_DIR/intel/ffmpeg" "$INTEL_OUT"
-cp "$TMP_DIR/arm64/ffmpeg" "$ARM_OUT"
-
-chmod +x "$INTEL_OUT" "$ARM_OUT"
-printf '%s\n' "$CURRENT_SOURCE_TAG" >"$VERSION_FILE"
-rm -rf "$TMP_DIR"
-
-echo "FFmpeg binaries downloaded successfully"
-echo "- Intel: $INTEL_OUT"
-echo "- ARM64: $ARM_OUT"
-
-echo "Verifying binary architectures..."
-INTEL_FILE_INFO="$(file "$INTEL_OUT")"
-ARM_FILE_INFO="$(file "$ARM_OUT")"
-
-echo "$INTEL_FILE_INFO"
-echo "$ARM_FILE_INFO"
-
-case "$INTEL_FILE_INFO" in
-    *x86_64*)
-        echo "Intel binary architecture check passed"
-        ;;
-    *)
-        echo "Warning: Intel binary does not appear to be x86_64"
-        ;;
-esac
-
-case "$ARM_FILE_INFO" in
-    *arm64*)
-        echo "ARM64 binary architecture check passed"
-        ;;
-    *)
-        echo "Warning: ARM binary does not appear to be arm64"
-        ;;
-esac
+    # Validate before replacing an existing binary or recording the new source.
+    mv "$binary" "$output"
+    printf '%s\n' "$source_line" > "$source_tag"
+    echo "FFmpeg for $arch ready: $output"
+done
