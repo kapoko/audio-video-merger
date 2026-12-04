@@ -74,7 +74,7 @@ enum AppSettings {
   ]
 
   static var prefersHigherQualityAudio: Bool {
-    UserDefaults.standard.bool(forKey: Keys.preferHigherQualityAudio)
+    UserDefaults.standard.object(forKey: Keys.preferHigherQualityAudio) as? Bool ?? true
   }
 
   static func highQualityAudioArguments(forOutputExtension outputExtension: String) -> [String] {

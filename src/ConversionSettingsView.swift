@@ -2,7 +2,7 @@ import SwiftUI
 
 struct ConversionSettingsView: View {
   @AppStorage(AppSettings.Keys.preferHigherQualityAudio)
-  private var preferHigherQualityAudio = false
+  private var preferHigherQualityAudio = true
   @State private var showsPolicyDetails = false
 
   var body: some View {
