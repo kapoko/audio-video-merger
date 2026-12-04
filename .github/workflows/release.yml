@@ -26,6 +26,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
       - name: Validate tag matches VERSION
         run: |
@@ -86,10 +88,34 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+      - name: Generate release notes
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          repository_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          tag_args=(--match 'v[0-9]*')
+          if [[ "$tag" != *-* ]]; then
+            tag_args+=(--exclude '*-*')
+          fi
+          previous_tag="$(git describe --tags --abbrev=0 "${tag_args[@]}" "${tag}^" 2>/dev/null || true)"
+          commit_range="${previous_tag:+${previous_tag}..}${tag}"
+          version_pattern='^[[:space:]]*v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?[[:space:]]*$'
+          {
+            git log --format='%H%x09%s' "$commit_range" |
+              while IFS=$'\t' read -r sha subject; do
+                [[ "$subject" =~ $version_pattern ]] && continue
+                printf -- '- %s (%s)\n' "$subject" "${sha:0:7}"
+              done
+            if [[ -n "$previous_tag" ]]; then
+              printf '\n**Full Changelog**: %s/compare/%s...%s\n' "$repository_url" "$previous_tag" "$tag"
+            fi
+          } > release-notes.md
+
       - name: Publish GitHub release assets
         uses: softprops/action-gh-release@v3
         with:
           prerelease: ${{ contains(github.ref_name, 'beta') }}
+          body_path: release-notes.md
           files: dist/*.dmg
 
   appcast:
