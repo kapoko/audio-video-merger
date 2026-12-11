@@ -31,12 +31,17 @@ struct FilePairingMatcher {
   }
 
   func suggestedPairs(videos: [URL], audios: [URL]) -> [(videoURL: URL, audioURL: URL)]? {
-    let videoCount = videos.count
-    let audioCount = audios.count
-
-    guard videoCount == audioCount, videoCount > 1 else {
+    guard videos.count == audios.count, videos.count > 1 else {
       return nil
     }
+
+    return fuzzyPairs(videos: videos, audios: audios)
+      ?? numericPairs(videos: videos, audios: audios)
+  }
+
+  private func fuzzyPairs(videos: [URL], audios: [URL]) -> [(videoURL: URL, audioURL: URL)]? {
+    let videoCount = videos.count
+    let audioCount = audios.count
 
     let normalizedVideos = Dictionary(
       uniqueKeysWithValues: videos.map { url in
@@ -162,6 +167,45 @@ struct FilePairingMatcher {
     }
 
     return chosen
+  }
+
+  private func numericPairs(videos: [URL], audios: [URL]) -> [(videoURL: URL, audioURL: URL)]? {
+    let videoByNumber = filesByUniqueNumber(videos)
+    let audioByNumber = filesByUniqueNumber(audios)
+    var audioByVideo: [URL: URL] = [:]
+
+    // Every shared unique number must agree with the same complete pairing.
+    for (number, video) in videoByNumber {
+      guard let audio = audioByNumber[number] else {
+        continue
+      }
+
+      if let previousAudio = audioByVideo.updateValue(audio, forKey: video), previousAudio != audio
+      {
+        return nil
+      }
+    }
+
+    guard audioByVideo.count == videos.count, Set(audioByVideo.values).count == audios.count else {
+      return nil
+    }
+
+    return videos.compactMap { video in
+      audioByVideo[video].map { (videoURL: video, audioURL: $0) }
+    }
+  }
+
+  private func filesByUniqueNumber(_ urls: [URL]) -> [Substring: URL] {
+    var filesByNumber: [Substring: [URL]] = [:]
+    for url in urls {
+      let name = url.deletingPathExtension().lastPathComponent
+      let numbers = Set(name.split { !$0.isASCII || !$0.isNumber })
+      for number in numbers {
+        filesByNumber[number, default: []].append(url)
+      }
+    }
+
+    return filesByNumber.compactMapValues { $0.count == 1 ? $0.first : nil }
   }
 
   private func fuzzyPairScore(

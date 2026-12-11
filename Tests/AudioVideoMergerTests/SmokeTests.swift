@@ -144,6 +144,50 @@ final class SmokeTests: XCTestCase {
         )
     }
 
+    func testFilePairingMatcherFindsExpectedPairsForNumbersWithDifferentSuffixes() {
+        let matcher = FilePairingMatcher()
+        let audios = [15, 30, 45, 60].map {
+            URL(fileURLWithPath: "/tmp/Studio_Meadow_Preview_Release_\($0)s_V2.wav")
+        }
+        let videos = [60, 45, 30, 15].map {
+            URL(fileURLWithPath: "/tmp/xyz_\($0)cut_edit_2025-11-08_converted_syncfix.mp4")
+        }
+
+        let pairs = matcher.suggestedPairs(videos: videos, audios: audios)
+
+        let pairedByVideo = Dictionary(
+            uniqueKeysWithValues: (pairs ?? []).map { ($0.videoURL, $0.audioURL) }
+        )
+        XCTAssertEqual(
+            pairedByVideo,
+            Dictionary(uniqueKeysWithValues: zip(videos, audios.reversed()))
+        )
+    }
+
+    func testFilePairingMatcherRejectsIncompleteNumericMatches() {
+        let matcher = FilePairingMatcher()
+        let audios = ["Orchard_15s.wav", "Orchard_30s.wav", "Orchard_45s.wav"].map {
+            URL(fileURLWithPath: "/tmp/\($0)")
+        }
+        let videos = ["xyz_15cut.mp4", "xyz_30cut.mp4", "xyz_30cut_edit.mp4"].map {
+            URL(fileURLWithPath: "/tmp/\($0)")
+        }
+
+        XCTAssertNil(matcher.suggestedPairs(videos: videos, audios: audios))
+    }
+
+    func testFilePairingMatcherRejectsConflictingNumericMatches() {
+        let matcher = FilePairingMatcher()
+        let audios = ["Orchard_15s_V1.wav", "Orchard_30s_V2.wav"].map {
+            URL(fileURLWithPath: "/tmp/\($0)")
+        }
+        let videos = ["xyz_15cut_R2.mp4", "xyz_30cut_R1.mp4"].map {
+            URL(fileURLWithPath: "/tmp/\($0)")
+        }
+
+        XCTAssertNil(matcher.suggestedPairs(videos: videos, audios: audios))
+    }
+
     func testFilePairingMatcherFindsExpectedPairsForSharedLabelAndDuration() {
         let matcher = FilePairingMatcher()
 
